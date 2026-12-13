@@ -1,0 +1,19 @@
+# deps / build
+node_modules/
+.next/
+out/
+build/
+
+# python scraper venv + caches (never commit the venv!)
+scraper/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# runtime data
+scraper/observations.db
+*.log
+
+# misc
+.DS_Store
+.env*.local

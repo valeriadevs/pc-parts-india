@@ -1,0 +1,12 @@
+# Blueprint for the Python Scrapling service (Vercel can't run it — browser deps).
+# In Render: New -> Blueprint -> pick this repo, or create the service manually
+# with Root Directory `scraper`, Build `pip install -r requirements.txt`,
+# Start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+services:
+  - type: web
+    name: parthunt-scraper
+    runtime: python
+    rootDir: scraper
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    plan: free
