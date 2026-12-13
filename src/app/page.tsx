@@ -120,6 +120,7 @@ export default function Home() {
     return [...m.values()].sort((a, b) => a.price - b.price);
   }, [offers]);
   const cheapest = sorted[0];
+  const bestAvailable = sorted.find((o) => o.inStock) ?? cheapest;
   const isLive = cheapest?.source === "live";
   const sourceLabel = !cheapest
     ? "No data yet"
@@ -395,19 +396,24 @@ export default function Home() {
                   Best deal right now · {part.name}
                 </p>
                 <p className="mt-1 text-3xl font-bold tracking-tight text-lime-200 sm:text-4xl lg:text-5xl">
-                  {inr(cheapest.price)}
+                  {inr(bestAvailable.price)}
                   <span className="ml-2 text-base font-medium text-zinc-200">
-                    @ {storeById(cheapest.storeId).name}
+                    @ {storeById(bestAvailable.storeId).name}
                   </span>
                 </p>
                 <p className="mt-1 text-sm text-zinc-300">
-                  {discountPct(cheapest)}% off MRP ({inr(cheapest.mrp)})
-                  {savingVsDearest > 0 ? ` · saves you ${inr(savingVsDearest)} vs the dearest store` : ""} ·{" "}
-                  {cheapest.inStock ? "in stock" : "out of stock"} · {cheapest.source === "live" ? "live Scrapling crawl" : cheapest.source === "snapshot" ? `real snapshot · ${SNAPSHOT_DATE_LABEL}` : "demo snapshot"}
+                  {discountPct(cheapest)}% off MRP ({inr(bestAvailable.mrp)})
+                  {dearest && bestAvailable.price < dearest.price ? ` · saves you ${inr(dearest.price - bestAvailable.price)} vs the dearest store` : ""} ·{" "}
+                  {bestAvailable.inStock ? "in stock" : "out of stock"} · {bestAvailable.source === "live" ? "live Scrapling crawl" : bestAvailable.source === "snapshot" ? `real snapshot · ${SNAPSHOT_DATE_LABEL}` : "demo snapshot"}
                 </p>
+                {bestAvailable !== cheapest && (
+                  <p className="mt-1 text-xs text-amber-200/90">
+                    Cheapest overall is {inr(cheapest.price)} @ {storeById(cheapest.storeId).name} — but out of stock.
+                  </p>
+                )}
               </div>
               <a
-                href={cheapest.url}
+                href={bestAvailable.url}
                 target="_blank"
                 rel="noreferrer"
                 className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-lime-400 px-5 font-semibold text-zinc-950 hover:bg-lime-300"
@@ -528,8 +534,9 @@ export default function Home() {
             <CardContent className="p-4 sm:p-6">
               {!scraping && cheapest && bestByStore.length > 1 && (
                 <p className="mb-3 rounded-xl bg-white/5 px-3 py-2 text-sm text-zinc-200">
-                  💡 <b>{storeById(cheapest.storeId).name}</b> wins at {inr(cheapest.price)} —{" "}
-                  {inr(savingVsDearest)} less than the dearest store.
+                  💡 <b>{storeById(bestAvailable.storeId).name}</b> wins at {inr(bestAvailable.price)} —{" "}
+                  {dearest ? inr(dearest.price - bestAvailable.price) : ""} less than the dearest store.
+                  {bestAvailable !== cheapest ? " (cheapest sticker overall is out of stock)" : ""}
                 </p>
               )}
               {scraping ? (
@@ -755,8 +762,8 @@ export default function Home() {
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs text-zinc-400">{part.name}</p>
             <p className="text-base font-bold text-lime-300">
-              {cheapest ? inr(cheapest.price) : "—"}
-              {cheapest ? <span className="text-xs font-normal text-zinc-500"> @ {storeById(cheapest.storeId).short}</span> : null}
+              {bestAvailable ? inr(bestAvailable.price) : "—"}
+              {bestAvailable ? <span className="text-xs font-normal text-zinc-500"> @ {storeById(bestAvailable.storeId).short}</span> : null}
             </p>
           </div>
           <Button
