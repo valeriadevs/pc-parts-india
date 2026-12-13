@@ -87,7 +87,7 @@ service needs a normal Python host (browser deps, long requests):
    Note your service URL, e.g. `https://parthunt-scraper.onrender.com`.
    Free tiers sleep — first live scrape after idle may take ~30–60s to wake.
 3. **Vercel:** Import the GitHub repo (root = repo root; `vercel.json` pins the
-   `bom`/Mumbai region, closest to the stores). Add env var
+   `bom1`/Mumbai region, closest to the stores). Add env var
    `SCRAPER_API_URL=https://<your-scraper-host>` (Project → Settings → Environment Variables).
 4. Done — the Vercel URL works on your phone immediately. Without
    `SCRAPER_API_URL` it still works, showing the demo snapshot and a
