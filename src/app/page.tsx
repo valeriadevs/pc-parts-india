@@ -5,13 +5,9 @@ import {
   BarSparkline,
 } from "@/components/charts/sparkline";
 import {
-  CheapestAreaChart,
-  DiscountGauge,
   HistoryLineChart,
   PriceByStoreChart,
   SERIES_COLORS,
-  StorePieChart,
-  StoreRadar,
 } from "@/components/price-charts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,6 +26,7 @@ import {
 import {
   CATEGORIES,
   PARTS,
+  SNAPSHOT_DATE_LABEL,
   STORES,
   discountPct,
   generateDemoOffers,
@@ -42,12 +39,9 @@ import {
 } from "@/lib/stores";
 import {
   ArrowDownWideNarrow,
-  ArrowUpRight,
   Cpu,
   ExternalLink,
-  Gauge,
   Loader2,
-  Radar,
   RefreshCw,
   Search,
   TrendingDown,
@@ -69,6 +63,20 @@ const stockBadge = (o: Offer) =>
   ) : (
     <Badge variant="destructive">Out of stock</Badge>
   );
+
+function SectionHeading({ step, title, sub }: { step: string; title: string; sub: string }) {
+  return (
+    <div className="mb-5 mt-14 flex items-start gap-3 lg:mt-20">
+      <span className="mt-0.5 shrink-0 rounded-full bg-lime-400 px-2.5 py-1 text-xs font-bold text-zinc-950">
+        {step}
+      </span>
+      <div>
+        <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h2>
+        <p className="mt-0.5 text-sm text-zinc-400">{sub}</p>
+      </div>
+    </div>
+  );
+}
 
 export default function Home() {
   const demoOffers = useMemo(() => generateDemoOffers(), []);
@@ -103,8 +111,23 @@ export default function Home() {
     [offersByPart, part.id, activeStores],
   );
   const sorted = useMemo(() => [...offers].sort((a, b) => a.price - b.price), [offers]);
+  const bestByStore = useMemo(() => {
+    const m = new Map<string, Offer>();
+    for (const o of offers) {
+      const cur = m.get(o.storeId);
+      if (!cur || o.price < cur.price) m.set(o.storeId, o);
+    }
+    return [...m.values()].sort((a, b) => a.price - b.price);
+  }, [offers]);
   const cheapest = sorted[0];
   const isLive = cheapest?.source === "live";
+  const sourceLabel = !cheapest
+    ? "No data yet"
+    : cheapest.source === "live"
+      ? "Live"
+      : cheapest.source === "snapshot"
+        ? `Snapshot · ${SNAPSHOT_DATE_LABEL}`
+        : "Demo";
 
   const history = useMemo(
     () => generateHistory(part, offersByPart[part.id] ?? []),
@@ -131,60 +154,16 @@ export default function Home() {
     return [...byDate.values()];
   }, [history.points, historyStores]);
 
+  const dearest = bestByStore[bestByStore.length - 1];
+  const savingVsDearest = cheapest && dearest ? dearest.price - cheapest.price : 0;
+  const inStockCount = bestByStore.filter((o) => o.inStock).length;
+  const trendPct =
+    areaPoints.length > 1
+      ? Math.round(((areaPoints[areaPoints.length - 1].cheapest - areaPoints[0].cheapest) / areaPoints[0].cheapest) * 1000) / 10
+      : null;
+
   const cheapestHistory = areaPoints.map((p) => ({ v: p.cheapest }));
-  const storePriceBars = sorted.map((o) => ({ v: o.price }));
-
-  const pieData = useMemo(() => {
-    const inCategory = demoOffers.filter(
-      (o) =>
-        (category === "All" ||
-          PARTS.find((p) => p.id === o.partId)?.category === category) &&
-        activeStores.has(o.storeId) &&
-        o.stockLevel === "in",
-    );
-    const counts = new Map<string, number>();
-    for (const o of inCategory) counts.set(o.storeId, (counts.get(o.storeId) ?? 0) + 1);
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([storeId, value], i) => ({
-        label: storeById(storeId).short,
-        value,
-        color: SERIES_COLORS[i % SERIES_COLORS.length],
-      }));
-  }, [category, activeStores, demoOffers]);
-
-  const radarData = useMemo(() => {
-    const maxPrice = Math.max(...sorted.map((o) => o.price), 1);
-    const minPrice = Math.min(...sorted.map((o) => o.price), 1);
-    return sorted.slice(0, 4).map((o, i) => {
-      const storeOffers = demoOffers.filter((d) => d.storeId === o.storeId);
-      const inStockPct =
-        (storeOffers.filter((d) => d.inStock).length / Math.max(storeOffers.length, 1)) * 100;
-      const series = generateHistory(part, offersByPart[part.id] ?? []).series.find(
-        (s) => s.storeId === o.storeId,
-      );
-      const vols = series?.values ?? [];
-      const mean = vols.reduce((a, b) => a + b, 0) / Math.max(vols.length, 1);
-      const sd = Math.sqrt(
-        vols.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(vols.length, 1),
-      );
-      const stability = Math.max(30, 100 - (mean ? (sd / mean) * 100 * 4 : 0));
-      return {
-        label: storeById(o.storeId).short,
-        color: SERIES_COLORS[i % SERIES_COLORS.length],
-        values: {
-          value:
-            minPrice === maxPrice
-              ? 90
-              : Math.round(100 - ((o.price - minPrice) / (maxPrice - minPrice)) * 70),
-          discount: discountPct(o),
-          stock: Math.round(inStockPct),
-          stability: Math.round(stability),
-        },
-      };
-    });
-  }, [sorted, demoOffers, part, offersByPart]);
+  const storePriceBars = bestByStore.map((o) => ({ v: o.price }));
 
   const toggleStore = (id: string) =>
     setActiveStores((prev) => {
@@ -235,7 +214,7 @@ export default function Home() {
         return;
       }
       setOffersByPart((prev) => ({ ...prev, [part.id]: fresh }));
-      setLiveMsg(`Live via Scrapling: ${fresh.length} offers from ${new Set(fresh.map((f) => f.storeId)).size} stores (${new Date().toLocaleTimeString("en-IN")}). History below is still the seeded sample until snapshots accrue.`);
+      setLiveMsg(`Live via Scrapling: ${fresh.length} offers from ${new Set(fresh.map((f) => f.storeId)).size} stores (${new Date().toLocaleTimeString("en-IN")}). History builds up from saved snapshots over multiple days.`);
     } catch (e) {
       setLiveErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -253,7 +232,8 @@ export default function Home() {
             "radial-gradient(900px 500px at 15% -10%, rgba(163,230,53,.16), transparent 60%), radial-gradient(900px 600px at 90% 0%, rgba(167,139,250,.18), transparent 55%), radial-gradient(700px 500px at 50% 110%, rgba(34,211,238,.10), transparent 60%)",
         }}
       />
-      <div className="relative mx-auto w-full max-w-7xl px-4 pb-28 sm:px-6 sm:pb-16">
+      <div aria-hidden className="pointer-events-none absolute inset-0 hidden lg:block" style={{ backgroundImage: "radial-gradient(rgba(255,255,255,0.055) 1px, transparent 1px)", backgroundSize: "26px 26px", maskImage: "linear-gradient(to bottom, black, transparent 55%)", WebkitMaskImage: "linear-gradient(to bottom, black, transparent 55%)" }} />
+      <div className="relative mx-auto w-full max-w-[1440px] px-4 pb-28 sm:px-6 sm:pb-16 lg:px-10">
         {/* Header */}
         <header className="sticky top-0 z-40 -mx-4 border-b border-white/10 bg-zinc-950/80 px-4 backdrop-blur sm:-mx-6 sm:px-6">
           <div className="flex h-16 items-center gap-3">
@@ -265,7 +245,7 @@ export default function Home() {
               <p className="text-xs text-zinc-400">PC parts · 11 stores · prices in ₹</p>
             </div>
             <Badge className={`ml-auto sm:hidden ${isLive ? "bg-lime-400 text-zinc-950" : "bg-violet-500/20 text-violet-200"}`}>
-                {isLive ? "Live" : "Demo"}
+                {sourceLabel}
               </Badge>
             <div className="ml-auto hidden items-center gap-2 sm:flex">
               <Badge variant="outline" className="border-white/15 text-zinc-300">
@@ -275,7 +255,7 @@ export default function Home() {
                 Bklit charts
               </Badge>
               <Badge className={isLive ? "bg-lime-400 text-zinc-950" : "bg-violet-500/20 text-violet-200"}>
-                {isLive ? "Live snapshot" : "Demo snapshot"}
+                {sourceLabel}
               </Badge>
             </div>
           </div>
@@ -283,11 +263,11 @@ export default function Home() {
 
         {/* Hero / search */}
         <section className="pt-10">
-          <h1 className="max-w-3xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
+          <h1 className="max-w-4xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
             Find the cheapest PC part in India,{" "}
-            <span className="text-lime-300">without opening 11 tabs.</span>
+            <span className="bg-gradient-to-r from-lime-300 to-cyan-300 bg-clip-text text-transparent">without opening 11 tabs.</span>
           </h1>
-          <p className="mt-4 max-w-2xl text-zinc-400">
+          <p className="mt-4 max-w-2xl text-base text-zinc-400 lg:text-lg">
             Compare GPUs, CPUs, boards, RAM, SSDs and more across Vedant, MDComputers,
             PrimeABGB, EliteHubs, PC Studio, IT Depot, Computech, Vishal,{" "}
             <span className="text-zinc-200">Kryptronix Gaming</span>, Amazon and Flipkart —
@@ -400,8 +380,48 @@ export default function Home() {
           </div>
         </section>
 
+        <SectionHeading
+          step="1"
+          title="The short answer"
+          sub="The best price for the selected part, plus the market around it. Start here — everything below is detail."
+        />
+
+        {/* Best-deal banner: the one-line answer before any chart */}
+        <section className="rounded-[2rem] border border-lime-400/40 bg-gradient-to-br from-lime-400/15 via-white/5 to-violet-500/10 p-5 shadow-[0_0_90px_-24px_rgba(163,230,53,0.45)] sm:p-6 lg:p-8">
+          {cheapest ? (
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold uppercase tracking-widest text-lime-200/80">
+                  Best deal right now · {part.name}
+                </p>
+                <p className="mt-1 text-3xl font-bold tracking-tight text-lime-200 sm:text-4xl lg:text-5xl">
+                  {inr(cheapest.price)}
+                  <span className="ml-2 text-base font-medium text-zinc-200">
+                    @ {storeById(cheapest.storeId).name}
+                  </span>
+                </p>
+                <p className="mt-1 text-sm text-zinc-300">
+                  {discountPct(cheapest)}% off MRP ({inr(cheapest.mrp)})
+                  {savingVsDearest > 0 ? ` · saves you ${inr(savingVsDearest)} vs the dearest store` : ""} ·{" "}
+                  {cheapest.inStock ? "in stock" : "out of stock"} · {cheapest.source === "live" ? "live Scrapling crawl" : cheapest.source === "snapshot" ? `real snapshot · ${SNAPSHOT_DATE_LABEL}` : "demo snapshot"}
+                </p>
+              </div>
+              <a
+                href={cheapest.url}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-lime-400 px-5 font-semibold text-zinc-950 hover:bg-lime-300"
+              >
+                View deal <ExternalLink className="size-4" />
+              </a>
+            </div>
+          ) : (
+            <p className="text-sm text-zinc-300">No offers for the selected stores — pick more stores above or hit Live scrape.</p>
+          )}
+        </section>
+
         {/* KPI cards */}
-        <section className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <section className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <Card className="border-white/10 bg-white/5">
             <CardHeader className="p-4 pb-1 sm:p-6 sm:pb-1">
               <CardTitle className="text-sm font-medium text-zinc-400">Cheapest · {part.name}</CardTitle>
@@ -414,8 +434,10 @@ export default function Home() {
                 {cheapest ? storeById(cheapest.storeId).name : "no offers"} · {cheapest ? discountPct(cheapest) : 0}% off MRP
               </p>
               <div className="mt-3 h-10">
-                {cheapestHistory.length > 1 && (
+                {cheapestHistory.length > 1 ? (
                   <AreaSparkline data={cheapestHistory} dataKey="v" color="var(--chart-1)" height={40} />
+                ) : (
+                  <p className="flex h-10 items-center text-xs text-zinc-500">Real snapshot · {SNAPSHOT_DATE_LABEL}</p>
                 )}
               </div>
             </CardContent>
@@ -427,9 +449,9 @@ export default function Home() {
             </CardHeader>
             <CardContent className="p-4 sm:p-6">
               <p className="text-2xl font-bold tracking-tight sm:text-3xl">
-                {sorted.length ? inr(Math.round(sorted.reduce((a, o) => a + o.price, 0) / sorted.length)) : "—"}
+                {bestByStore.length ? inr(Math.round(bestByStore.reduce((a, o) => a + o.price, 0) / bestByStore.length)) : "—"}
               </p>
-              <p className="mt-1 text-xs text-zinc-400">{sorted.length} stores tracked for this part</p>
+              <p className="mt-1 text-xs text-zinc-400">{bestByStore.length} stores tracked for this part</p>
               <div className="mt-3 h-10">
                 {storePriceBars.length > 1 && (
                   <BarSparkline data={storePriceBars} dataKey="v" color="var(--chart-2)" height={40} />
@@ -445,12 +467,12 @@ export default function Home() {
             <CardContent className="p-4 sm:p-6">
               <p className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
                 <TrendingDown className="size-6 text-lime-300" />
-                {cheapest && sorted.length > 1
-                  ? `${Math.round(((sorted[sorted.length - 1].price - cheapest.price) / cheapest.price) * 100)}%`
+                {cheapest && bestByStore.length > 1
+                  ? `${Math.round(((bestByStore[bestByStore.length - 1].price - cheapest.price) / cheapest.price) * 100)}%`
                   : "—"}
               </p>
               <p className="mt-1 text-xs text-zinc-400">
-                dearest {sorted.length ? inr(sorted[sorted.length - 1].price) : "—"} vs cheapest{" "}
+                dearest {sorted.length ? inr(bestByStore[bestByStore.length - 1].price) : "—"} vs cheapest{" "}
                 {cheapest ? inr(cheapest.price) : "—"}
               </p>
               <p className="mt-3 text-xs text-zinc-500">Switching stores is literally free money.</p>
@@ -463,15 +485,15 @@ export default function Home() {
             </CardHeader>
             <CardContent className="p-4 sm:p-6">
               <p className="text-2xl font-bold tracking-tight sm:text-3xl">
-                {sorted.filter((o) => o.inStock).length}
-                <span className="text-lg text-zinc-500">/{sorted.length} in stock</span>
+                {bestByStore.filter((o) => o.inStock).length}
+                <span className="text-lg text-zinc-500">/{bestByStore.length} in stock</span>
               </p>
               <p className="mt-1 text-xs text-zinc-400">
-                {sorted.filter((o) => o.stockLevel === "low").length} low-stock ·{" "}
-                {sorted.filter((o) => o.stockLevel === "out").length} out
+                {bestByStore.filter((o) => o.stockLevel === "low").length} low-stock ·{" "}
+                {bestByStore.filter((o) => o.stockLevel === "out").length} out
               </p>
               <div className="mt-3 flex gap-1.5">
-                {sorted.map((o) => (
+                {bestByStore.map((o) => (
                   <span
                     key={o.storeId}
                     title={storeById(o.storeId).name}
@@ -486,8 +508,14 @@ export default function Home() {
           </Card>
         </section>
 
+        <SectionHeading
+          step="2"
+          title="Compare every store"
+          sub="Same part, every price. The bars are the summary — the ranked list in step 3 is the receipts."
+        />
+
         {/* Charts */}
-        <section className="mt-6 grid gap-4 lg:grid-cols-3">
+        <section className="grid gap-4 lg:grid-cols-3">
           <Card className="border-white/10 bg-white/5 lg:col-span-2">
             <CardHeader className="p-4 sm:p-6">
               <CardTitle className="flex items-center gap-2">
@@ -498,10 +526,16 @@ export default function Home() {
               </p>
             </CardHeader>
             <CardContent className="p-4 sm:p-6">
+              {!scraping && cheapest && bestByStore.length > 1 && (
+                <p className="mb-3 rounded-xl bg-white/5 px-3 py-2 text-sm text-zinc-200">
+                  💡 <b>{storeById(cheapest.storeId).name}</b> wins at {inr(cheapest.price)} —{" "}
+                  {inr(savingVsDearest)} less than the dearest store.
+                </p>
+              )}
               {scraping ? (
                 <Skeleton className="h-56 w-full bg-white/10" />
               ) : sorted.length ? (
-                <PriceByStoreChart offers={sorted} />
+                <PriceByStoreChart offers={bestByStore} />
               ) : (
                 <p className="py-10 text-center text-sm text-zinc-500">No offers for the selected stores.</p>
               )}
@@ -510,116 +544,95 @@ export default function Home() {
 
           <Card className="border-white/10 bg-white/5">
             <CardHeader className="p-4 sm:p-6">
-              <CardTitle className="flex items-center gap-2">
-                <Gauge className="size-4 text-lime-300" /> Deal depth
-              </CardTitle>
-              <p className="text-sm text-zinc-400">Cheapest offer vs its MRP</p>
+              <CardTitle>Deal check</CardTitle>
+              <p className="text-sm text-zinc-400">The cheapest offer vs the field</p>
             </CardHeader>
-            <CardContent className="flex justify-center">
-              {cheapest ? <DiscountGauge value={discountPct(cheapest)} /> : <p className="text-zinc-500">—</p>}
+            <CardContent className="space-y-4 p-4 sm:p-6">
+              <div>
+                <p className="text-xs text-zinc-400">Discount off MRP (cheapest)</p>
+                <p className="text-3xl font-bold tracking-tight text-lime-300 sm:text-4xl">
+                  {cheapest ? `${discountPct(cheapest)}%` : "—"}
+                </p>
+              </div>
+              <Separator className="bg-white/10" />
+              <div>
+                <p className="text-xs text-zinc-400">Saving vs dearest store</p>
+                <p className="text-2xl font-bold tracking-tight">{cheapest ? inr(savingVsDearest) : "—"}</p>
+              </div>
+              <Separator className="bg-white/10" />
+              <div>
+                <p className="text-xs text-zinc-400">Stores with stock</p>
+                <p className="text-2xl font-bold tracking-tight">
+                  {inStockCount}
+                  <span className="text-base text-zinc-500">/{bestByStore.length} checked</span>
+                </p>
+                <p className="mt-1 text-xs text-zinc-500">Best offer per store · selected stores only</p>
+              </div>
             </CardContent>
           </Card>
 
-          <Card className="border-white/10 bg-white/5">
+          <div className="mt-2 lg:col-span-3">
+            <h3 className="text-lg font-bold tracking-tight">Should you buy now or wait?</h3>
+            <p className="text-sm text-zinc-400">How the cheapest price moves over time, from saved snapshots. One scrape = one point; a trend needs scrapes on 2+ different days.</p>
+          </div>
+
+          <Card className="border-white/10 bg-white/5 lg:col-span-3">
             <CardHeader className="p-4 sm:p-6">
               <CardTitle>Price history — top stores</CardTitle>
               <p className="text-sm text-zinc-400">
-                Weekly seeded sample (12w). Live snapshots replace this as you scrape repeatedly.
+                Built from real saved snapshots (SQLite on the scraper service). Nothing fabricated.
               </p>
             </CardHeader>
             <CardContent className="p-4 sm:p-6">
-              <HistoryLineChart points={history.points as unknown as Record<string, unknown>[]} storeIds={historyStores} />
-              <div className="mt-2 flex flex-wrap gap-3">
-                {historyStores.map((id, i) => (
-                  <span key={id} className="flex items-center gap-1.5 text-xs text-zinc-400">
-                    <span className="size-2.5 rounded-full" style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }} />
-                    {storeById(id).short}
-                  </span>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-white/10 bg-white/5">
-            <CardHeader className="p-4 sm:p-6">
-              <CardTitle>Cheapest vs median</CardTitle>
-              <p className="text-sm text-zinc-400">Area = cheapest store, faint = median store price</p>
-            </CardHeader>
-            <CardContent className="p-4 sm:p-6">
-              <CheapestAreaChart points={areaPoints as unknown as Record<string, unknown>[]} cheapestKey="cheapest" medianKey="median" />
-            </CardContent>
-          </Card>
-
-          <Card className="border-white/10 bg-white/5">
-            <CardHeader className="p-4 sm:p-6">
-              <CardTitle>Where&apos;s actually in stock?</CardTitle>
-              <p className="text-sm text-zinc-400">
-                In-stock listings by store {category === "All" ? "(whole catalog)" : `(${category})`}
+              <p className="mb-3 rounded-xl bg-white/5 px-3 py-2 text-sm text-zinc-200">
+                {trendPct === null ? (
+                  "Not enough trend data yet — run a few live scrapes over coming days and this gets real."
+                ) : trendPct <= 0 ? (
+                  <>💡 Cheapest price is <b>{Math.abs(trendPct)}% lower</b> than the first snapshot — no reason to wait for this trend.</>
+                ) : (
+                  <>💡 Cheapest price has <b>risen {trendPct}%</b> since the first snapshot — worth watching before you buy.</>
+                )}
               </p>
-            </CardHeader>
-            <CardContent className="flex flex-col items-center">
-              <StorePieChart data={pieData} />
-              <div className="mt-2 flex flex-wrap justify-center gap-3">
-                {pieData.map((d) => (
-                  <span key={d.label} className="flex items-center gap-1.5 text-xs text-zinc-400">
-                    <span className="size-2.5 rounded-full" style={{ background: d.color }} />
-                    {d.label} · {d.value}
-                  </span>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-white/10 bg-white/5 lg:col-span-2">
-            <CardHeader className="p-4 sm:p-6">
-              <CardTitle className="flex items-center gap-2">
-                <Radar className="size-4 text-lime-300" /> Store radar — top 4 cheapest for this part
-              </CardTitle>
-              <p className="text-sm text-zinc-400">Value · Discount · Stock health · Price stability (0–100)</p>
-            </CardHeader>
-            <CardContent className="flex justify-center">
-              {radarData.length ? <StoreRadar data={radarData} /> : <p className="text-zinc-500">—</p>}
-            </CardContent>
-          </Card>
-
-          <Card className="border-white/10 bg-white/5">
-            <CardHeader className="p-4 sm:p-6">
-              <CardTitle>Tracked stores</CardTitle>
-              <p className="text-sm text-zinc-400">Click a store above to filter every chart + table</p>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {STORES.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => toggleStore(s.id)}
-                  className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left hover:bg-white/10"
-                >
-                  <span
-                    className={"size-2 rounded-full " + (activeStores.has(s.id) ? "bg-lime-400" : "bg-zinc-600")}
-                  />
-                  <span className="flex-1">
-                    <span className="block text-sm font-medium">{s.name}</span>
-                    <span className="block text-xs text-zinc-500">
-                      {s.domain} · {s.type}
-                      {s.city ? ` · ${s.city}` : ""}
-                    </span>
-                  </span>
-                  <ArrowUpRight className="size-4 text-zinc-500" />
-                </button>
-              ))}
+              {history.points.length > 1 ? (
+                <>
+                  <HistoryLineChart points={history.points as unknown as Record<string, unknown>[]} storeIds={historyStores} />
+                  <div className="mt-2 flex flex-wrap gap-3">
+                    {historyStores.map((id, i) => (
+                      <span key={id} className="flex items-center gap-1.5 text-xs text-zinc-400">
+                        <span className="size-2.5 rounded-full" style={{ background: SERIES_COLORS[i % SERIES_COLORS.length] }} />
+                        {storeById(id).short}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/5 p-6 text-center">
+                  <p className="font-semibold">No trend yet — and that&apos;s honest.</p>
+                  <p className="max-w-md text-sm text-zinc-400">
+                    We have a single real snapshot ({SNAPSHOT_DATE_LABEL}). Run Live scrape on another day and the
+                    trend line appears here. No invented history.
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
         </section>
 
+        <SectionHeading
+          step="3"
+          title="Every offer, ranked"
+          sub="Cheapest first. This list is the source of truth — charts above are just summaries of it."
+        />
+
         {/* Offers table */}
-        <section className="mt-6">
+        <section>
           <Card className="border-white/10 bg-white/5">
             <CardHeader className="p-4 sm:p-6">
               <CardTitle>Offers for {part.name}</CardTitle>
               <p className="text-sm text-zinc-400">
                 {isLive
                   ? "Live Scrapling crawl — verify price/stock on the store page before buying."
-                  : "Demo snapshot (deterministic seed). Hit “Live scrape” for fresh data per store."}
+                  : "Real snapshot scraped 14 Dec 2026 (Vedant · MDComputers · Kryptronix) — RTX 5070 only so far. Other parts start empty until you run Live scrape. Nothing invented."}
               </p>
             </CardHeader>
             <CardContent className="p-4 sm:p-6">
@@ -659,6 +672,7 @@ export default function Home() {
                     {sorted.length === 0 && <p className="text-sm text-zinc-500">No offers for the selected stores.</p>}
                   </div>
                   <div className="hidden md:block">
+                {sorted.length ? (
                 <Table>
                   <TableHeader>
                     <TableRow className="border-white/10 hover:bg-transparent">
@@ -706,6 +720,9 @@ export default function Home() {
                     })}
                   </TableBody>
                 </Table>
+                ) : (
+                  <p className="py-10 text-center text-sm text-zinc-400">No real offers yet for this part — pick RTX 5070 (has the 14 Dec snapshot) or hit Live scrape.</p>
+                )}
                   </div>
                 </>
               )}
@@ -716,8 +733,7 @@ export default function Home() {
         <Separator className="my-10 bg-white/10" />
         <footer className="flex flex-col gap-2 text-xs leading-relaxed text-zinc-500 sm:flex-row sm:items-center">
           <p className="flex-1">
-            Prices are indicative demo data until you run the scraper; always confirm final
-            price, stock and seller on the store page. Stores tracked:{" "}
+            Prices shown are real scraped snapshots (labelled by date) or live crawls — never invented. Always confirm final price, stock and seller on the store page. Stores tracked:{" "}
             {STORES.map((s) => s.name).join(" · ")}.
           </p>
           <p>

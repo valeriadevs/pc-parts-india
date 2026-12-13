@@ -29,10 +29,12 @@ export async function GET(request: Request) {
     const body = await res.json().catch(() => ({ error: "Bad response from scraper" }));
     return NextResponse.json(body, { status: res.ok ? 200 : 502 });
   } catch (err) {
+    const hosted = Boolean(process.env.SCRAPER_API_URL);
     return NextResponse.json(
       {
-        error:
-          "Scraper service unreachable — start it with: cd scraper && .venv\\Scripts\\python -m app.cli serve",
+        error: hosted
+          ? "Live scraper didn't respond — check the SCRAPER_API_URL deployment / that the scraper service is awake (free tiers sleep). Showing the demo snapshot instead."
+          : "Live scraping isn't connected on this deployment yet — you're seeing the demo snapshot. Deploy the scraper/ service and set SCRAPER_API_URL (see README). Locally, run: cd scraper && .venv\\Scripts\\python -m app.cli serve",
         detail: err instanceof Error ? err.message : String(err),
         offers: [],
         stores: [],

@@ -204,58 +204,29 @@ export interface Offer {
   inStock: boolean;
   stockLevel: StockLevel;
   url: string;
-  source: "demo" | "live";
+  source: "demo" | "live" | "snapshot";
 }
 
-function hashSeed(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function mulberry32(seed: number) {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export const SNAPSHOT_DATE_LABEL = "14 Dec 2026";
 
 /**
- * Deterministic demo snapshot so the dashboard is alive before the
- * Scrapling service is run. Live scrape replaces these per part.
+ * REAL scraped snapshot (2026-12-14, via the Scrapling CLI — not invented):
+ * RTX 5070 offers from Vedant, MDComputers and Kryptronix. This is the only
+ * preloaded pricing on the home screen; every other part/store starts empty
+ * until a live scrape runs. Prices were verified against the store pages.
  */
+export const SNAPSHOT_OFFERS: Offer[] = [
+  { partId: "rtx-5070", storeId: "kryptronix", title: "Zotac RTX 5070 Solid OC 12GB GDDR7", price: 74990, mrp: 100000, inStock: false, stockLevel: "out", url: "https://kryptronix.in/product/zotac-rtx-5070-solid-oc-12gb-gddr7/", source: "snapshot" },
+  { partId: "rtx-5070", storeId: "vedant", title: "INNO3D GeForce RTX 5070 Twin X2 12GB GDDR7", price: 108000, mrp: 188500, inStock: true, stockLevel: "in", url: "https://www.vedantcomputers.com/inno3d-rtx-5070-n50702-12d7-195064n", source: "snapshot" },
+  { partId: "rtx-5070", storeId: "vedant", title: "PNY GeForce RTX 5070 Slim OC 12GB GDDR7", price: 109999, mrp: 206999, inStock: true, stockLevel: "in", url: "https://www.vedantcomputers.com/pny-rtx-5070-vcg507012dfsxpb1-o", source: "snapshot" },
+  { partId: "rtx-5070", storeId: "vedant", title: "PNY GeForce RTX 5070 ARGB OC 12GB GDDR7", price: 115500, mrp: 246999, inStock: true, stockLevel: "in", url: "https://www.vedantcomputers.com/pny-rtx-5070-vcg507012tfxxpb1-o", source: "snapshot" },
+  { partId: "rtx-5070", storeId: "mdcomputers", title: "Zotac RTX 5070 Twin Edge 12GB GDDR7 Graphics Card", price: 108824, mrp: 130000, inStock: true, stockLevel: "in", url: "https://mdcomputers.in/product/zotac-rtx-5070-twin-edge-graphics-card-zt-b50700e-10p", source: "snapshot" },
+  { partId: "rtx-5070", storeId: "mdcomputers", title: "Zotac Gaming RTX 5070 Solid OC 12GB GDDR7 Graphics Card", price: 119656, mrp: 138000, inStock: true, stockLevel: "in", url: "https://mdcomputers.in/product/zotac-rtx-5070-solid-oc-graphics-card-zt-b50700j-10p", source: "snapshot" },
+];
+
+/** Kept name for call-site compatibility — returns the real snapshot above. No invented prices. */
 export function generateDemoOffers(): Offer[] {
-  const offers: Offer[] = [];
-  for (const part of PARTS) {
-    for (const store of STORES) {
-      const rnd = mulberry32(hashSeed(`${part.id}:${store.id}`));
-      const jitter = 0.93 + rnd() * 0.16;
-      const marketplaceBump = store.type === "Marketplace" ? 1.02 : 1;
-      const price = Math.round((part.basePrice * jitter * marketplaceBump) / 10) * 10 - 1;
-      const mrp = Math.round((part.mrp * (0.97 + rnd() * 0.08)) / 10) * 10 - 1;
-      const r = rnd();
-      const stockLevel: StockLevel = r < 0.76 ? "in" : r < 0.9 ? "low" : "out";
-      offers.push({
-        partId: part.id,
-        storeId: store.id,
-        title: part.name,
-        price,
-        mrp: Math.max(mrp, price + 500),
-        inStock: stockLevel !== "out",
-        stockLevel,
-        url: storeSearchUrl(store, part.name),
-        source: "demo",
-      });
-    }
-  }
-  return offers;
+  return SNAPSHOT_OFFERS;
 }
 
 export interface HistoryPoint {
@@ -263,38 +234,27 @@ export interface HistoryPoint {
   [storeId: string]: Date | number;
 }
 
-/** Sampled weekly history (seeded) — replaced by SQLite snapshots as live scrapes accrue. */
+/**
+ * Real history only: one point per store (its cheapest current offer) at the
+ * snapshot date. Trend charts need scrapes on 2+ different days — the UI
+ * shows an honest empty state until then instead of a fabricated series.
+ */
 export function generateHistory(
   part: Part,
   offers: Offer[],
 ): { points: HistoryPoint[]; series: { storeId: string; values: number[] }[] } {
-  const stores = offers
-    .filter((o) => o.partId === part.id)
-    .sort((a, b) => a.price - b.price)
-    .slice(0, 4);
-  const weeks = 12;
-  const points: HistoryPoint[] = [];
-  const series = stores.map((o) => ({ storeId: o.storeId, values: [] as number[] }));
-  // Fixed reference date: Next.js Cache Components forbids `new Date()` during prerender.
-  const today = new Date("2026-12-14T00:00:00");
-
-  for (let w = weeks - 1; w >= 0; w--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - w * 7);
-    const point: HistoryPoint = { date: d };
-    for (const s of series) {
-      const rnd = mulberry32(hashSeed(`${part.id}:${s.storeId}:w${w}`));
-      const offer = offers.find(
-        (o) => o.partId === part.id && o.storeId === s.storeId,
-      )!;
-      const walk = 1 + (rnd() - 0.48) * 0.045 * (w / weeks) + w * 0.004;
-      const v = Math.round(offer.price * walk);
-      s.values.push(v);
-      point[s.storeId] = v;
-    }
-    points.push(point);
+  const byStore = new Map<string, number>();
+  for (const o of offers.filter((x) => x.partId === part.id)) {
+    byStore.set(o.storeId, Math.min(byStore.get(o.storeId) ?? Infinity, o.price));
   }
-  return { points, series };
+  const entries = [...byStore.entries()].sort((a, b) => a[1] - b[1]).slice(0, 4);
+  if (!entries.length) return { points: [], series: [] };
+  const point: HistoryPoint = { date: new Date("2026-12-14T00:00:00") };
+  const series = entries.map(([storeId, price]) => {
+    point[storeId] = price;
+    return { storeId, values: [price] };
+  });
+  return { points: [point], series };
 }
 
 export const inr = (v: number) =>

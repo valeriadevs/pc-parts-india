@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     // Vendored Bklit UI chart source (copied in via the shadcn registry);
     // upstream patterns trip react-hooks/refs — lint our compositions, not it.
     "src/components/charts/**",
+    // Python scraper service (incl. its .venv with bundled JS drivers)
+    "scraper/**",
   ]),
 ]);
 
